@@ -1,0 +1,8 @@
+#:schema https://git.smalls.online/smalls/hallucinate-cli/raw/branch/main/schemas/settings.schema.json
+
+[skills]
+enable_global_skills = false
+
+[tools]
+enable_global_script_tools = false
+enable_global_mcp_servers = false

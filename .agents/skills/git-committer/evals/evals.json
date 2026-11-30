@@ -1,0 +1,30 @@
+{
+  "skill_name": "git-committer",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "Generate a commit message for my staged changes",
+      "expected_output": "Conventional Commit message with proper type prefix (feat/fix/etc.), colon and space after type, lowercase description, no period at end"
+    },
+    {
+      "id": 1,
+      "prompt": "I want to commit these changes, what should the message be?",
+      "expected_output": "Conventional Commit with correct type chosen based on the nature of changes (feat for new features, fix for bug fixes, etc.)"
+    },
+    {
+      "id": 2,
+      "prompt": "Write me a commit message for what I have staged",
+      "expected_output": "Conventional Commit message that includes scope if the change is clearly limited to one area of the codebase"
+    },
+    {
+      "id": 3,
+      "prompt": "Commit this for me",
+      "expected_output": "Conventional Commit message that correctly identifies breaking changes and uses either ! or BREAKING CHANGE footer"
+    },
+    {
+      "id": 4,
+      "prompt": "Generate a commit message for these changes",
+      "expected_output": "Conventional Commit with a body paragraph providing additional context when the changes are complex enough to warrant explanation"
+    }
+  ]
+}
