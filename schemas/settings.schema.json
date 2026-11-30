@@ -86,7 +86,8 @@
       "$ref": "#/$defs/SkillsSettings",
       "default": {
         "available_skills": [],
-        "enable": true
+        "enable": true,
+        "enable_global_skills": true
       }
     },
     "temperature": {
@@ -145,6 +146,8 @@
         },
         "disable_tools": [],
         "enable": true,
+        "enable_global_mcp_servers": true,
+        "enable_global_script_tools": true,
         "enable_tools": [],
         "label_tool_calls": true
       }
@@ -693,6 +696,11 @@
           "description": "Enable the loading of skills.",
           "type": "boolean",
           "default": true
+        },
+        "enable_global_skills": {
+          "description": "Whether global skills should be available.",
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -749,6 +757,16 @@
         },
         "enable": {
           "description": "Enable tool use.",
+          "type": "boolean",
+          "default": true
+        },
+        "enable_global_mcp_servers": {
+          "description": "Whether global MCP servers should be available.",
+          "type": "boolean",
+          "default": true
+        },
+        "enable_global_script_tools": {
+          "description": "Whether global script tools should be available.",
           "type": "boolean",
           "default": true
         },

@@ -411,8 +411,10 @@ async fn chat(
     }
 
     // Load in any script tools the user has defined.
-    let script_tools =
-        hallucinate_agent::agent::tools::script_tool::load_script_tools(&session.cwd);
+    let script_tools = hallucinate_agent::agent::tools::script_tool::load_script_tools(
+        &session.cwd,
+        settings.tools.enable_global_script_tools,
+    );
 
     if let Some(diagnostic) = script_tools.diagnostics.first() {
         return RpcResponse::error(

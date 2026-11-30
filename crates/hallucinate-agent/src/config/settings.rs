@@ -203,6 +203,9 @@ pub struct SkillsSettings {
     /// Enable the loading of skills.
     pub enable: bool,
 
+    /// Whether global skills should be available.
+    pub enable_global_skills: bool,
+
     /// A list of skill IDs that should be available to use.
     pub available_skills: Vec<String>,
 }
@@ -211,6 +214,7 @@ impl Default for SkillsSettings {
     fn default() -> Self {
         Self {
             enable: true,
+            enable_global_skills: true,
             available_skills: Vec::new(),
         }
     }
@@ -352,15 +356,19 @@ impl Settings {
     }
 
     /// Load settings using an explicit project working directory.
+    /// When global MCP servers are disabled, project server definitions are
+    /// loaded without inheriting fields from global definitions.
     pub fn load_from(cwd: impl AsRef<Path>) -> Result<Self, ConfigError> {
-        let mut merged = toml::Table::new();
+        let project_path = paths::project_settings_file(cwd);
 
+        let mut merged = toml::Table::new();
         if let Some(path) = paths::settings_file() {
             merge_settings_file(&mut merged, &path)?;
         }
 
-        let project_path = paths::project_settings_file(cwd);
-        merge_settings_file(&mut merged, &project_path)?;
+        let mut project = toml::Table::new();
+        merge_settings_file(&mut project, &project_path)?;
+        merge_project_settings(&mut merged, project);
 
         let mut settings = deserialize_settings(merged)?;
         settings.project_override_loaded = project_path.exists();
@@ -720,6 +728,30 @@ pub(super) fn merge_settings_file(
     merge_toml_tables(merged, table);
 
     Ok(())
+}
+
+/// Apply project settings while retaining the source of MCP server definitions.
+pub(super) fn merge_project_settings(
+    global: &mut toml::Table,
+    project: toml::Table,
+) {
+    let global_enabled = global
+        .get("tools")
+        .and_then(|tools| tools.get("enable_global_mcp_servers"));
+    let project_enabled = project
+        .get("tools")
+        .and_then(|tools| tools.get("enable_global_mcp_servers"));
+
+    if project_enabled
+        .or(global_enabled)
+        .and_then(toml::Value::as_bool)
+        == Some(false)
+        && let Some(tools) = global.get_mut("tools").and_then(toml::Value::as_table_mut)
+    {
+        tools.remove("mcp_servers");
+    }
+
+    merge_toml_tables(global, project);
 }
 
 /// Recursively merge TOML tables, overlaying values from `overlay` into `base`.

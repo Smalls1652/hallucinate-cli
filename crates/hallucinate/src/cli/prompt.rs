@@ -255,6 +255,7 @@ async fn stream_prompt(
                 settings,
                 args.no_skills,
             ),
+            include_global: settings.skills.enable_global_skills,
             skill_ids: settings.skills.available_skills.clone(),
         },
     );
@@ -280,7 +281,10 @@ async fn stream_prompt(
     agent.add_builtin_tools(builtin_tools.to_tool_list());
     agent.add_mcp_servers(&settings.tools.mcp_servers).await?;
 
-    let script_tools = hallucinate_agent::agent::tools::script_tool::load_script_tools(&cwd);
+    let script_tools = hallucinate_agent::agent::tools::script_tool::load_script_tools(
+        &cwd,
+        settings.tools.enable_global_script_tools,
+    );
     for diagnostic in script_tools.diagnostics {
         eprintln!(
             "Warning: could not load script tool {}: {}",

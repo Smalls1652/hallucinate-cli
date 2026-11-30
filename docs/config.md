@@ -254,7 +254,16 @@ url = "https://mcp.example.com/mcp"
 auth = { type = "api-key", api_key = "replace-me", header = "X-API-Key", prefix = "" }
 ```
 
-`tools.label_tool_calls` defaults to `true`. The model supplies a short description for every tool call, displayed instead of its arguments; shell calls also show the command on the following line. Set it to `false` to restore argument-based display. The reserved model-only argument `__hallucinate_tool_call_label` is removed before execution and must not be declared by a tool. Labels and original arguments remain in session history and RPC events.
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enable` | `boolean` | `true` | Enable tool use. |
+| `label_tool_calls` | `boolean` | `true` | Ask the model for a human-readable label for each tool call. The reserved model-only argument `__tool_call_label` is removed before execution and must not be declared by a tool. Labels and original arguments remain in session history and RPC events. |
+| `enable_tools` | `array` | `\[\]` | Enable tools by name. (Cannot be used in combination with `disable_tools`) |
+| `disable_tools` | `array` | `\[\]` | Disable tools by name. (Cannot be used in combination with `enable_tools`) |
+| `enable_global_script_tools` | `boolean` | `true` | Whether global script tools should be available. |
+| `enable_global_mcp_servers` | `boolean` | `true` | Whether global MCP servers should be available. |
+| `builtin` | `object` | `{}` | Config settings for built-in tools. ([See section below](#built-in-tools)) |
+| `mcp_servers` | `object` | `{}` | MCP servers whose stdio tools are exposed to the agent. Each map key identifies a server and becomes part of its qualified tool names. ([See section below](#mcp-servers)) |
 
 ### Built-in Tools
 
@@ -361,12 +370,14 @@ Restrict which skills are loaded by specifying a list of allowed skill IDs. When
 ```toml
 [skills]
 enable = true
+enable_global_skills = true
 available_skills = ["git-helper", "code-review"]
 ```
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `enable` | `boolean` | `true` | Whether skills are loaded at startup. |
+| `enable_global_skills` | `boolean` | `true` | Include user-level skills in automatic discovery. Project skills and explicitly supplied `--skill` paths remain available. |
 | `available_skills` | `array` | `[]` | List of skill IDs to enable. When empty, all discovered skills are loaded. |
 
 ## Environment Variables
@@ -408,6 +419,8 @@ Skills are Markdown files with YAML frontmatter. They are discovered from multip
 | 2 | `<cwd>/.hallucinate/skills` | Project-local skills |
 | 3 | `~/.agents/skills` | Shared `.agents` protocol |
 | 4 | `<cwd>/.agents/skills` | Shared `.agents` protocol per-project |
+
+Project `.agents/skills` directories are also discovered in ancestors up to the Git root. When `enable_global_skills` is false, the user-level shared directory is excluded even if ancestor discovery reaches it. Explicit `--skill` paths are still loaded.
 
 ### CLI Skills Override
 

@@ -467,6 +467,75 @@ mod tests {
     }
 
     #[test]
+    fn global_mcp_servers_are_filtered_before_project_merge() {
+        let global = r#"
+            [tools]
+            enable_global_mcp_servers = false
+
+            [tools.mcp_servers.global]
+            command = "global"
+
+            [tools.mcp_servers.shared]
+            command = "global-shared"
+            args = ["global-arg"]
+        "#;
+
+        let project_servers = r#"
+            [tools.mcp_servers.shared]
+            url = "https://example.test/mcp"
+            
+            [tools.mcp_servers.local]
+            command = "local"
+        "#;
+
+        for (global_flag, project_flag, include_global) in [
+            (false, None, false),
+            (true, Some(false), false),
+            (false, Some(true), true),
+            (true, None, true),
+        ] {
+            let global_content = global.replace(
+                "enable_global_mcp_servers = false",
+                &format!("enable_global_mcp_servers = {global_flag}"),
+            );
+            let mut merged: toml::Table = toml::from_str(&global_content).unwrap();
+            let mut project: toml::Table = toml::from_str(project_servers).unwrap();
+
+            if let Some(flag) = project_flag {
+                project
+                    .get_mut("tools")
+                    .unwrap()
+                    .as_table_mut()
+                    .unwrap()
+                    .insert(
+                        "enable_global_mcp_servers".into(),
+                        toml::Value::Boolean(flag),
+                    );
+            }
+
+            merge_project_settings(&mut merged, project);
+
+            let settings: Settings = toml::Value::Table(merged).try_into().unwrap();
+            assert_eq!(
+                settings.tools.mcp_servers.contains_key("global"),
+                include_global
+            );
+            assert!(settings.tools.mcp_servers.contains_key("local"));
+
+            let shared = &settings.tools.mcp_servers["shared"];
+            assert_eq!(shared.url.as_deref(), Some("https://example.test/mcp"));
+            assert_eq!(shared.command.is_some(), include_global);
+            assert_eq!(!shared.args.is_empty(), include_global);
+        }
+
+        let mut global: toml::Table = toml::from_str(global).unwrap();
+        merge_project_settings(&mut global, toml::Table::new());
+
+        let settings: Settings = toml::Value::Table(global).try_into().unwrap();
+        assert!(settings.tools.mcp_servers.is_empty());
+    }
+
+    #[test]
     fn models_are_loaded_grouped_by_provider() {
         let settings: Settings = toml::from_str(
             r#"

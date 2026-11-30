@@ -411,13 +411,30 @@ impl Tool for ScriptTool {
     }
 }
 
-/// Load global tools first and project-local tools second. Project definitions
-/// replace global definitions with the same ID.
-pub fn load_script_tools(cwd: impl AsRef<Path>) -> ScriptToolLoadResult {
+/// Load script tools.
+pub fn load_script_tools(
+    cwd: impl AsRef<Path>,
+    include_global: bool,
+) -> ScriptToolLoadResult {
+    load_script_tools_from_dirs(
+        config::script_tools_dir(),
+        config::project_script_tools_dir(cwd),
+        include_global,
+    )
+}
+
+fn load_script_tools_from_dirs(
+    global_dir: Option<PathBuf>,
+    project_dir: PathBuf,
+    include_global: bool,
+) -> ScriptToolLoadResult {
     let mut result = ScriptToolLoadResult::default();
 
-    let mut directories = config::script_tools_dir().into_iter().collect::<Vec<_>>();
-    directories.push(config::project_script_tools_dir(cwd));
+    let mut directories = Vec::new();
+    if include_global {
+        directories.extend(global_dir);
+    }
+    directories.push(project_dir);
 
     let mut positions = HashMap::new();
 
@@ -616,6 +633,67 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn global_script_tools_can_be_excluded_without_affecting_project_tools() {
+        let root = std::env::temp_dir().join(format!("script-discovery-{}", uuid::Uuid::new_v4()));
+        let global = root.join("global");
+        let project = root.join("project");
+
+        fs::create_dir_all(&global).unwrap();
+        fs::create_dir_all(&project).unwrap();
+
+        fs::write(
+            global.join("global.toml"),
+            "command = 'echo'\ndescription = 'global'",
+        )
+        .unwrap();
+
+        fs::write(
+            global.join("shared.toml"),
+            "command = 'echo'\ndescription = 'global shared'",
+        )
+        .unwrap();
+
+        fs::write(global.join("invalid.toml"), "invalid").unwrap();
+
+        fs::write(
+            project.join("shared.toml"),
+            "command = 'echo'\ndescription = 'project shared'",
+        )
+        .unwrap();
+
+        fs::write(
+            project.join("local.toml"),
+            "command = 'echo'\ndescription = 'local'",
+        )
+        .unwrap();
+
+        let included = load_script_tools_from_dirs(Some(global.clone()), project.clone(), true);
+        assert_eq!(included.tools.len(), 3);
+        assert_eq!(included.diagnostics.len(), 1);
+        assert_eq!(
+            included
+                .tools
+                .iter()
+                .find(|tool| tool.name() == "shared")
+                .unwrap()
+                .description(),
+            "project shared"
+        );
+
+        let excluded = load_script_tools_from_dirs(Some(global), project, false);
+        assert_eq!(excluded.tools.len(), 2);
+        assert!(excluded.diagnostics.is_empty());
+        assert!(excluded.tools.iter().any(|tool| tool.name() == "local"));
+        assert!(
+            excluded
+                .tools
+                .iter()
+                .any(|tool| tool.name() == "shared" && tool.description() == "project shared")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn schema_and_template_use_declared_parameters() {

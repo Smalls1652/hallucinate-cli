@@ -8,7 +8,7 @@ Script tools let you create tools for custom scripts, CLI binaries, or workflows
 
 ## Discovery Locations
 
-Script tools are discovered from two locations. Project-local definitions override user-level definitions with the same tool ID.
+Script tools are discovered from two locations. Project-local definitions override user-level definitions with the same tool ID. Set `tools.enable_global_script_tools = false` in settings to exclude global-level definitions.
 
 | Priority | Location | Description |
 | --- | --- | --- |

@@ -49,6 +49,7 @@ pub async fn interactive_command(cli: &Cli) -> Result<()> {
             cwd: cwd.clone(),
             skill_paths: cli.skills.clone(),
             include_defaults: resolve_enable_skills(settings, cli.no_skills),
+            include_global: settings.skills.enable_global_skills,
             skill_ids: settings.skills.available_skills.clone(),
         },
     );
@@ -92,7 +93,10 @@ pub async fn interactive_command(cli: &Cli) -> Result<()> {
     agent.add_mcp_servers(&settings.tools.mcp_servers).await?;
 
     // Load in any script tools the user has defined.
-    let script_tools = hallucinate_agent::agent::tools::script_tool::load_script_tools(&cwd);
+    let script_tools = hallucinate_agent::agent::tools::script_tool::load_script_tools(
+        &cwd,
+        settings.tools.enable_global_script_tools,
+    );
 
     for diagnostic in script_tools.diagnostics {
         eprintln!(

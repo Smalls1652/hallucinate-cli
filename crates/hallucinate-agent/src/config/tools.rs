@@ -305,6 +305,12 @@ pub struct ToolSettings {
     /// `enable_tools`)
     pub disable_tools: Vec<String>,
 
+    /// Whether global script tools should be available.
+    pub enable_global_script_tools: bool,
+
+    /// Whether global MCP servers should be available.
+    pub enable_global_mcp_servers: bool,
+
     /// Config settings for built-in tools.
     pub builtin: BuiltInToolSettings,
 
@@ -321,6 +327,8 @@ impl Default for ToolSettings {
             label_tool_calls: true,
             enable_tools: vec![],
             disable_tools: vec![],
+            enable_global_script_tools: true,
+            enable_global_mcp_servers: true,
             builtin: BuiltInToolSettings::default(),
             mcp_servers: HashMap::new(),
         }

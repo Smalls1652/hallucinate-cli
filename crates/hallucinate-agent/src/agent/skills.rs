@@ -70,6 +70,10 @@ pub struct SkillLoadOptions {
     /// including the shared `.agents` locations.
     pub include_defaults: bool,
 
+    /// Whether automatic discovery includes user-level skill directories.
+    /// Explicit `skill_paths` are loaded independently of this setting.
+    pub include_global: bool,
+
     /// A list of skill IDs to only enable.
     pub skill_ids: Vec<String>,
 }
@@ -89,6 +93,14 @@ struct SkillFrontmatter {
 
 /// Load skills from the configured default locations and explicit paths.
 pub fn load_skills(options: &SkillLoadOptions) -> SkillLoadResult {
+    load_skills_with_global_dirs(options, config::skills_dir(), config::agents_skills_dir())
+}
+
+fn load_skills_with_global_dirs(
+    options: &SkillLoadOptions,
+    global_skills_dir: Option<PathBuf>,
+    global_agents_skills_dir: Option<PathBuf>,
+) -> SkillLoadResult {
     let mut result = SkillLoadResult::default();
     let mut seen_paths = HashSet::new();
     let mut seen_names = HashSet::new();
@@ -97,7 +109,9 @@ pub fn load_skills(options: &SkillLoadOptions) -> SkillLoadResult {
         // Preserve the existing built-in locations first. This keeps the
         // traditional first-loaded-skill-wins merge behavior when a skill is
         // present in more than one location.
-        if let Some(directory) = config::skills_dir() {
+        if options.include_global
+            && let Some(directory) = &global_skills_dir
+        {
             load_skills_from_dir(
                 &directory,
                 &options.skill_ids,
@@ -119,7 +133,9 @@ pub fn load_skills(options: &SkillLoadOptions) -> SkillLoadResult {
         // harnesses. Unlike the built-in locations, root Markdown files in
         // these directories are not skills; skills are declared by SKILL.md
         // files or Markdown files below a grouping directory.
-        if let Some(directory) = config::agents_skills_dir() {
+        if options.include_global
+            && let Some(directory) = &global_agents_skills_dir
+        {
             load_skills_from_dir_with_root_files(
                 &directory,
                 false,
@@ -131,6 +147,18 @@ pub fn load_skills(options: &SkillLoadOptions) -> SkillLoadResult {
         }
 
         for directory in project_agents_skills_dirs(&options.cwd) {
+            // Ancestor discovery can reach the user's shared global directory.
+            if !options.include_global
+                && global_agents_skills_dir.as_ref().is_some_and(|global| {
+                    directory
+                        .canonicalize()
+                        .unwrap_or_else(|_| directory.clone())
+                        == global.canonicalize().unwrap_or_else(|_| global.clone())
+                })
+            {
+                continue;
+            }
+
             load_skills_from_dir_with_root_files(
                 &directory,
                 false,
@@ -592,6 +620,80 @@ mod tests {
     }
 
     #[test]
+    fn excludes_global_skills_but_keeps_project_and_explicit_skills() {
+        let root = temp_dir("global-filter");
+        let cwd = root.join("project");
+        let global = root.join("global-skills");
+        let global_agents = root.join(".agents/skills");
+
+        fs::create_dir_all(&cwd).unwrap();
+
+        for (path, name) in [
+            (global.join("shared/SKILL.md"), "shared"),
+            (global_agents.join("global-agent/SKILL.md"), "global-agent"),
+            (cwd.join(".hallucinate/skills/shared/SKILL.md"), "shared"),
+            (
+                cwd.join(".agents/skills/project-agent/SKILL.md"),
+                "project-agent",
+            ),
+            (root.join("explicit/SKILL.md"), "explicit"),
+        ] {
+            write_skill(
+                &path,
+                &format!("---\nname: {name}\ndescription: {name}\n---\n"),
+            );
+        }
+
+        let mut options = SkillLoadOptions {
+            cwd: cwd.clone(),
+            skill_paths: vec![root.join("explicit")],
+            include_defaults: true,
+            include_global: false,
+            skill_ids: Vec::new(),
+        };
+
+        let excluded = load_skills_with_global_dirs(
+            &options,
+            Some(global.clone()),
+            Some(global_agents.clone()),
+        );
+
+        assert_eq!(excluded.skills.len(), 3);
+        assert!(excluded.skills.iter().any(|skill| skill.name == "shared"
+            && skill.file_path.starts_with(cwd.canonicalize().unwrap())));
+        assert!(
+            excluded
+                .skills
+                .iter()
+                .any(|skill| skill.name == "project-agent")
+        );
+        assert!(excluded.skills.iter().any(|skill| skill.name == "explicit"));
+        assert!(excluded.diagnostics.is_empty());
+
+        options.include_global = true;
+        let included =
+            load_skills_with_global_dirs(&options, Some(global.clone()), Some(global_agents));
+
+        assert_eq!(included.skills.len(), 4);
+        assert!(
+            included
+                .skills
+                .iter()
+                .any(|skill| skill.name == "global-agent")
+        );
+        assert!(included.skills.iter().any(|skill| skill.name == "shared"
+            && skill.file_path.starts_with(global.canonicalize().unwrap())));
+        assert!(
+            included
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("collision"))
+        );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn loads_nested_skill_directories() {
         let directory = temp_dir("nested");
 
@@ -604,6 +706,7 @@ mod tests {
             cwd: directory.clone(),
             skill_paths: vec![directory.clone()],
             include_defaults: false,
+            include_global: true,
             skill_ids: Vec::new(),
         });
 
@@ -632,6 +735,7 @@ mod tests {
             cwd: directory.clone(),
             skill_paths: vec![directory.clone()],
             include_defaults: false,
+            include_global: true,
             skill_ids: Vec::new(),
         });
 
@@ -748,6 +852,7 @@ mod tests {
             cwd: directory.clone(),
             skill_paths: vec![directory.clone()],
             include_defaults: false,
+            include_global: true,
             skill_ids: Vec::new(),
         });
 
@@ -776,6 +881,7 @@ mod tests {
             cwd: directory.clone(),
             skill_paths: vec![first.clone(), second],
             include_defaults: false,
+            include_global: true,
             skill_ids: Vec::new(),
         });
 
@@ -805,6 +911,7 @@ mod tests {
             cwd: directory.clone(),
             skill_paths: vec![directory.clone()],
             include_defaults: false,
+            include_global: true,
             skill_ids: Vec::new(),
         });
 
