@@ -28,6 +28,7 @@ use crate::{
             render_model_picker,
             render_prompt_picker,
             render_session_picker,
+            render_skill_picker,
             render_transcript_message_picker,
         },
         status_bar::render_status_bar,
@@ -205,13 +206,27 @@ impl InteractiveTui {
         let mut rendered_selection_text = String::new();
 
         draw_without_cursor_flicker(&mut self.terminal, |frame| {
+            let attachment_height =
+                u16::from(!self.pending_skill_names.is_empty() && frame.area().height >= 6);
+
             let autocomplete_height = if self.autocomplete_items.is_empty() {
                 0
             } else {
                 // Five rows are enough to make completion useful without
                 // hiding the conversation on a small terminal. Two extra
                 // rows are reserved for the popup border.
-                (self.autocomplete_items.len().min(5) + 2) as u16
+                let height = (self.autocomplete_items.len().min(5) + 2) as u16;
+                if attachment_height == 0 {
+                    height
+                } else {
+                    let available = frame.area().height.saturating_sub(5 + attachment_height);
+
+                    if available >= 3 {
+                        height.min(available)
+                    } else {
+                        0
+                    }
+                }
             };
 
             let mut constraints = vec![
@@ -223,11 +238,15 @@ impl InteractiveTui {
                 constraints.push(Constraint::Length(autocomplete_height));
             }
 
+            if attachment_height > 0 {
+                constraints.push(Constraint::Length(attachment_height));
+            }
+
             let editor_height = self.editor.desired_height(frame.area().width).min(
                 frame
                     .area()
                     .height
-                    .saturating_sub(2 + autocomplete_height)
+                    .saturating_sub(2 + autocomplete_height + attachment_height)
                     .max(3),
             );
 
@@ -267,7 +286,10 @@ impl InteractiveTui {
             rendered_selection_text = rendered_selection;
 
             if autocomplete_height > 0 {
-                let start = self.autocomplete_index.saturating_sub(4);
+                let visible_rows = usize::from(autocomplete_height.saturating_sub(2));
+                let start = self
+                    .autocomplete_index
+                    .saturating_sub(visible_rows.saturating_sub(1));
                 let popup_inner_width = usize::from(chunks[2].width.saturating_sub(2));
 
                 let suggestions = self
@@ -275,7 +297,7 @@ impl InteractiveTui {
                     .iter()
                     .enumerate()
                     .skip(start)
-                    .take(5)
+                    .take(usize::from(autocomplete_height.saturating_sub(2)))
                     .map(|(index, item)| {
                         let marker = if index == self.autocomplete_index {
                             '>'
@@ -309,6 +331,16 @@ impl InteractiveTui {
                 frame.render_widget(suggestions, chunks[2]);
             }
 
+            if attachment_height > 0 {
+                let area = chunks[editor_chunk - 1];
+                let label = pending_skill_label(&self.pending_skill_names, usize::from(area.width));
+
+                frame.render_widget(
+                    Paragraph::new(label).style(Style::default().fg(Color::Cyan)),
+                    area,
+                );
+            }
+
             // Editor
             let editor_cursor = self
                 .editor
@@ -324,8 +356,12 @@ impl InteractiveTui {
 
             render_clear_sessions_confirmation(frame, self.clear_sessions_confirmation.as_ref());
 
+            if let Some(picker) = &self.skill_picker {
+                render_skill_picker(frame, picker, &self.skills);
+            }
+
             fix_emoji_diff_widths(frame.buffer_mut());
-            editor_cursor
+            editor_cursor.filter(|_| self.skill_picker.is_none())
         })?;
 
         self.transcript_area = rendered_transcript_area;
@@ -338,6 +374,32 @@ impl InteractiveTui {
 
         Ok(())
     }
+}
+
+/// Keep the count and editing hint visible ahead of names on narrow displays.
+fn pending_skill_label(
+    names: &[String],
+    width: usize,
+) -> String {
+    let count = names.len();
+    let names = names.join(", ");
+
+    let full_label = format!("Skills ({count}): {names} · /skills");
+    if full_label.width() <= width {
+        return full_label;
+    }
+
+    let prefix = format!("{count} · /skills");
+    if prefix.width() > width {
+        return truncate_one_line(&format!("{count} /skills"), width);
+    }
+
+    let remaining = width.saturating_sub(prefix.width() + 2);
+    if remaining == 0 {
+        return prefix;
+    }
+
+    format!("{prefix}: {}", truncate_one_line(&names, remaining))
 }
 
 /// Present a redraw atomically on terminals supporting synchronized updates.
@@ -1321,6 +1383,21 @@ mod tests {
 
     use super::*;
     use crate::alt_screen::Message;
+
+    #[test]
+    fn pending_indicator_preserves_order_and_prioritizes_count_and_hint() {
+        let names = ["first".into(), "例-example".into()];
+        assert_eq!(
+            pending_skill_label(&names, 80),
+            "Skills (2): first, 例-example · /skills"
+        );
+        assert_eq!(pending_skill_label(&names, 11), "2 · /skills");
+        assert!(pending_skill_label(&names, 20).starts_with("2 · /skills: first"));
+
+        for width in 0..40 {
+            assert!(pending_skill_label(&names, width).width() <= width);
+        }
+    }
 
     #[derive(Debug)]
     struct CursorTrackingBackend {

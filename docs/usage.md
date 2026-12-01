@@ -83,15 +83,22 @@ All commands are entered in the editor input prefixed with `/`. The first whites
 | `/name` | `[name]` | Set or clear the current session name. |
 | `/session` | — | Show current session information. |
 | `/prompts` | — | List prompt templates. |
-| `/skills` | — | List loaded skills. |
+| `/skills` | — | Select skill attachments for the next message. |
 | `/model` | `[provider/model]` | Open the model picker or switch directly. |
 | `/thinking` | `[on\|off]` | Toggle model thinking/reasoning output. |
 | `/reasoning-effort` | `<none\|low\|medium\|high\|xhigh\|max>` | Set model reasoning effort. |
-| `/skill:<name>` | `[arguments]` | Invoke a loaded skill. |
 | `/compact` | — | Compact the current context. |
 | `/reload` | — | Reload prompt templates and system prompt files. |
 | `/stop` | — | Cancel the running response. |
 | `/quit` | — | Exit the interactive session. |
+
+### Skill Attachments
+
+Use `/skills` with no arguments, or press **Alt+S** to open the picker without changing your draft. It lists every loaded skill, including skills available only by explicit selection. Use **Up/Down**, **Page Up/Page Down**, or **Home/End** to move; type to filter names and descriptions (case-insensitive), and use **Backspace** to edit the filter. **Space** toggles the highlighted skill, **Enter** applies the selection, and **Esc** discards picker changes. Filtering doesn't deselect hidden skills. To clear the selection, uncheck all skills and press **Enter**.
+
+The composer shows pending attachments above the editor. Their current file contents are appended to the next successfully submitted non-empty message, after any prompt-template expansion. A busy response or a read or save error leaves your draft and attachments intact for retry. Commands don't send the attachments. Switching sessions or exiting discards unsent attachments.
+
+The transcript, copy-message view, and saved session include the attached instructions. Editor history keeps the original draft during the current run; when recalling saved messages after resuming, history may include their attached instructions. The former `/skill:<name>` syntax is now treated as ordinary text, not as a skill invocation.
 
 ### Keyboard Shortcuts
 
@@ -107,7 +114,7 @@ All commands are entered in the editor input prefixed with `/`. The first whites
 
 #### Slash-Command Autocomplete
 
-When you type `/` the editor shows matching commands, templates, and skills. While the completion popup is active:
+When you type `/` the editor shows matching commands and templates. While the completion popup is active:
 
 | Shortcut | Action |
 | --- | --- |
@@ -134,6 +141,7 @@ When you type `/` the editor shows matching commands, templates, and skills. Whi
 | **Alt+M** | Open the model picker overlay. |
 | **Alt+R** | Open the session picker overlay. |
 | **Alt+P** | Open the prompt template picker overlay. |
+| **Alt+S** | Open the skill attachment picker without changing the draft. |
 | **Alt+T** | Toggle model thinking/reasoning output. |
 | **Alt+O** | Toggle full / compact tool output display. |
 | **Shift+Alt+N** | Create a new empty session. |

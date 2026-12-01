@@ -448,7 +448,7 @@ disable-model-invocation: false
 | --- | --- |
 | `name` | Machine-readable skill name (lowercase, numbers, hyphens). |
 | `description` | Brief explanation of when to use the skill (required). |
-| `disable-model-invocation` | When `true`, the skill is only invocable via `/skill:<name>`. |
+| `disable-model-invocation` | When `true`, the skill is excluded from model-directed discovery but can still be selected interactively using `/skills`. |
 | `---` | — |
 
 ## Prompt Templates

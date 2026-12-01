@@ -226,19 +226,7 @@ pub fn expand_skill_command(
         return Ok(text.to_string());
     };
 
-    let content = fs::read_to_string(&skill.file_path)
-        .map_err(|error| AgentError::FailedToReadSkill(name.to_string(), error))?;
-
-    let body = skill_body(&content).trim();
-
-    let block = format!(
-        "<skill name=\"{}\" location=\"{}\">\nReferences are relative to {}.\n\n{}\n</skill>",
-        escape_xml(&skill.name),
-        escape_xml(&skill.file_path.to_string_lossy()),
-        escape_xml(&skill.base_dir.to_string_lossy()),
-        body
-    );
-
+    let block = read_skill_block(skill)?;
     let arguments = command[end..].trim();
 
     Ok(if arguments.is_empty() {
@@ -246,6 +234,41 @@ pub fn expand_skill_command(
     } else {
         format!("{block}\n\n{arguments}")
     })
+}
+
+/// Append fresh skill instructions to `text` in the supplied order.
+///
+/// Returns the first read error without producing a partial message. With no
+/// skills, the text is returned unchanged.
+pub fn append_skill_blocks(
+    text: &str,
+    skills: &[Skill],
+) -> Result<String, AgentError> {
+    let blocks = skills
+        .iter()
+        .map(read_skill_block)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if blocks.is_empty() {
+        return Ok(text.to_string());
+    }
+
+    Ok(format!("{text}\n\n{}", blocks.join("\n\n")))
+}
+
+fn read_skill_block(skill: &Skill) -> Result<String, AgentError> {
+    let content = fs::read_to_string(&skill.file_path)
+        .map_err(|error| AgentError::FailedToReadSkill(skill.name.clone(), error))?;
+
+    let body = skill_body(&content).trim();
+
+    Ok(format!(
+        "<skill name=\"{}\" location=\"{}\">\nReferences are relative to {}.\n\n{}\n</skill>",
+        escape_xml(&skill.name),
+        escape_xml(&skill.file_path.to_string_lossy()),
+        escape_xml(&skill.base_dir.to_string_lossy()),
+        body
+    ))
 }
 
 /// Format model-invocable skills according to the Agent Skills convention.
@@ -923,6 +946,73 @@ mod tests {
         assert_eq!(
             expand_skill_command("/skill:missing", &result.skills).unwrap(),
             "/skill:missing"
+        );
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn appends_exact_skill_blocks_in_order_using_current_file_contents() {
+        let directory = temp_dir("attach");
+
+        let first = Skill {
+            name: "first".into(),
+            description: "First skill".into(),
+            file_path: directory.join("one&two.md"),
+            base_dir: PathBuf::from("/tmp/<example>"),
+            disable_model_invocation: true,
+        };
+        let second = Skill {
+            name: "second".into(),
+            file_path: directory.join("other.md"),
+            ..first.clone()
+        };
+
+        write_skill(&first.file_path, "---\nname: ignored\n---\n Body & text \n");
+        write_skill(&second.file_path, "Other body");
+
+        let prompt = "  keep whitespace \n";
+        let first_block = format!(
+            "<skill name=\"first\" location=\"{}/one&amp;two.md\">\nReferences are relative to /tmp/&lt;example&gt;.\n\nBody & text\n</skill>",
+            directory.display(),
+        );
+        let second_block = format!(
+            "<skill name=\"second\" location=\"{}/other.md\">\nReferences are relative to /tmp/&lt;example&gt;.\n\nOther body\n</skill>",
+            directory.display(),
+        );
+
+        assert_eq!(append_skill_blocks(prompt, &[]).unwrap(), prompt);
+        assert_eq!(
+            append_skill_blocks(prompt, std::slice::from_ref(&first)).unwrap(),
+            format!("{prompt}\n\n{first_block}")
+        );
+        assert_eq!(
+            expand_skill_command("  /skill:first   add this  ", std::slice::from_ref(&first))
+                .unwrap(),
+            format!("{first_block}\n\nadd this")
+        );
+
+        let skills = [second, first];
+        assert_eq!(
+            append_skill_blocks(prompt, &skills).unwrap(),
+            format!("{prompt}\n\n{second_block}\n\n{first_block}")
+        );
+
+        write_skill(&skills[1].file_path, "Updated body");
+        assert!(
+            append_skill_blocks(prompt, &skills)
+                .unwrap()
+                .ends_with("Updated body\n</skill>")
+        );
+
+        fs::remove_file(&skills[1].file_path).unwrap();
+        assert!(
+            matches!(append_skill_blocks(prompt, &skills), Err(AgentError::FailedToReadSkill(name, error)) if name == "first" && error.kind() == std::io::ErrorKind::NotFound)
+        );
+
+        fs::write(&skills[1].file_path, [0xff]).unwrap();
+        assert!(
+            matches!(append_skill_blocks(prompt, &skills), Err(AgentError::FailedToReadSkill(name, error)) if name == "first" && error.kind() == std::io::ErrorKind::InvalidData)
         );
 
         fs::remove_dir_all(directory).unwrap();

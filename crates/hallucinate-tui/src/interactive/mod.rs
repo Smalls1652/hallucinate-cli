@@ -25,7 +25,13 @@ use crate::{
     alt_screen::{Message as TuiMessage, MessageRole, TranscriptRenderer},
     components::{
         Editor,
-        picker_overlays::{ModelPicker, PromptPicker, SessionPicker, TranscriptMessagePicker},
+        picker_overlays::{
+            ModelPicker,
+            PromptPicker,
+            SessionPicker,
+            SkillPicker,
+            TranscriptMessagePicker,
+        },
         status_bar::{EPHEMERAL_NOTICE_DURATION, EphemeralNotice},
     },
 };
@@ -181,6 +187,11 @@ pub struct InteractiveTui {
 
     prompt_picker: Option<PromptPicker>,
 
+    skill_picker: Option<SkillPicker>,
+
+    /// Committed attachments for the next accepted turn, in loaded order.
+    pending_skill_names: Vec<String>,
+
     transcript_message_picker: Option<TranscriptMessagePicker>,
 
     clear_sessions_confirmation: Option<ClearSessionsConfirmation>,
@@ -296,7 +307,7 @@ impl InteractiveTui {
     /// Create a new `InteractiveTui`, setting up the terminal, raw mode, and
     /// alternate screen.
     pub fn new(
-        mut agent: Agent,
+        agent: Agent,
         event_rx: tokio::sync::mpsc::UnboundedReceiver<AgentEvent>,
         session_manager: SessionManager,
         prompt_templates: Vec<hallucinate_agent::agent::prompt_templates::PromptTemplate>,
@@ -341,6 +352,44 @@ impl InteractiveTui {
             return Err(error).context("Failed to enable mouse capture");
         }
 
+        Ok(Self::with_terminal(
+            terminal,
+            agent,
+            event_rx,
+            session_manager,
+            prompt_templates,
+            prompt_template_options,
+            skills,
+            loaded_tools,
+            runtime_overrides,
+            show_thinking_override,
+            settings,
+            model,
+            models,
+            session_title_settings,
+            title_generation_pending,
+            token_count,
+        ))
+    }
+
+    fn with_terminal(
+        terminal: Terminal<CrosstermBackend<std::io::Stdout>>,
+        mut agent: Agent,
+        event_rx: tokio::sync::mpsc::UnboundedReceiver<AgentEvent>,
+        session_manager: SessionManager,
+        prompt_templates: Vec<hallucinate_agent::agent::prompt_templates::PromptTemplate>,
+        prompt_template_options: hallucinate_agent::agent::prompt_templates::PromptTemplateLoadOptions,
+        skills: Vec<hallucinate_agent::agent::skills::Skill>,
+        loaded_tools: Vec<String>,
+        runtime_overrides: RuntimeOverrides,
+        show_thinking_override: bool,
+        settings: Settings,
+        model: hallucinate_agent::ai::types::Model,
+        models: Vec<hallucinate_agent::ai::types::Model>,
+        session_title_settings: SessionTitleSettings,
+        title_generation_pending: bool,
+        token_count: u64,
+    ) -> Self {
         let project_cwd = agent
             .cwd()
             .map(PathBuf::from)
@@ -408,6 +457,8 @@ impl InteractiveTui {
             model_picker: None,
             session_picker: None,
             prompt_picker: None,
+            skill_picker: None,
+            pending_skill_names: Vec::new(),
             transcript_message_picker: None,
             clear_sessions_confirmation: None,
             autocomplete_items: Vec::new(),
@@ -418,7 +469,7 @@ impl InteractiveTui {
 
         tui.add_new_session_message();
 
-        Ok(tui)
+        tui
     }
 
     /// Set whether reasoning blocks are visible without changing conversation

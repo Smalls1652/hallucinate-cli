@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use hallucinate_agent::ai::types::Message;
+use hallucinate_agent::{agent::skills::Skill, ai::types::Message};
 use hallucinate_session::manager::SessionManager;
 use ratatui::crossterm;
 
@@ -20,6 +20,7 @@ use crate::{
         PromptPicker,
         SessionPicker,
         SessionPickerRow,
+        SkillPicker,
         TranscriptMessagePicker,
         TranscriptMessagePickerRow,
     },
@@ -82,6 +83,7 @@ impl InteractiveTui {
 
         self.history_index = self.message_history.len();
 
+        self.clear_skill_attachments();
         self.show_notice(format!("Resumed session {}.", short_session_id(session_id)));
 
         Ok(())
@@ -335,17 +337,10 @@ impl InteractiveTui {
             },
 
             "skills" => {
-                if self.skills.is_empty() {
-                    self.add_system_message("No skills loaded.");
+                if arguments.is_empty() {
+                    self.open_skill_picker();
                 } else {
-                    let mut lines = vec!["Loaded skills:".to_string()];
-                    lines.extend(
-                        self.skills
-                            .iter()
-                            .map(|skill| format!("/skill:{} — {}", skill.name, skill.description)),
-                    );
-
-                    self.add_system_messages(lines);
+                    self.show_notice("Usage: /skills");
                 }
             },
 
@@ -694,6 +689,87 @@ impl InteractiveTui {
         });
     }
 
+    /// Open the skill attachment picker without touching the editor.
+    pub(super) fn open_skill_picker(&mut self) {
+        if self.skills.is_empty() {
+            self.show_notice("No skills loaded.");
+            return;
+        }
+
+        self.skill_picker = Some(SkillPicker {
+            filter: String::new(),
+            filtered_indices: (0..self.skills.len()).collect(),
+            selected: 0,
+            checked_names: self.pending_skill_names.iter().cloned().collect(),
+        });
+
+        self.render_state.mark_all();
+    }
+
+    /// Handle a key while the skill picker owns the input focus.
+    pub(super) fn handle_skill_picker_key(
+        &mut self,
+        key: Key,
+    ) {
+        use crossterm::event::KeyCode;
+
+        if key.ctrl && (key.matches('c') || key.matches('C')) {
+            self.cancel_running_response();
+            return;
+        }
+
+        let Some(picker) = self.skill_picker.as_mut() else {
+            return;
+        };
+
+        match key.code {
+            KeyCode::Esc => self.skill_picker = None,
+
+            KeyCode::Enter => {
+                self.pending_skill_names = self
+                    .skills
+                    .iter()
+                    .filter(|skill| picker.checked_names.contains(&skill.name))
+                    .map(|skill| skill.name.clone())
+                    .collect();
+
+                self.skill_picker = None;
+            },
+
+            KeyCode::Char(' ') if !key.ctrl && !key.alt && !key.super_key => {
+                if let Some(&index) = picker.filtered_indices.get(picker.selected) {
+                    let name = &self.skills[index].name;
+
+                    if !picker.checked_names.remove(name) {
+                        picker.checked_names.insert(name.clone());
+                    }
+                }
+            },
+
+            KeyCode::Char(' ') => {},
+
+            _ => {
+                if !key.super_key
+                    && handle_picker_filter_key(key, Some(picker), |picker| {
+                        picker.filtered_indices =
+                            filtered_skill_indices(&self.skills, &picker.filter);
+                    })
+                {
+                    return;
+                }
+
+                match_picker_navigation(key, &mut picker.selected, picker.filtered_indices.len());
+            },
+        }
+    }
+
+    /// Clear draft attachments after a successful session transition.
+    fn clear_skill_attachments(&mut self) {
+        self.skill_picker = None;
+        self.pending_skill_names.clear();
+        self.render_state.mark_all();
+    }
+
     /// Handle a key while the session picker owns the input focus.
     pub(super) fn handle_session_picker_key(
         &mut self,
@@ -1008,6 +1084,10 @@ impl InteractiveTui {
         title: Option<String>,
         title_generation_pending: bool,
     ) -> Result<(), anyhow::Error> {
+        if !self.ensure_idle("creating a session") {
+            return Ok(());
+        }
+
         let cwd = std::env::current_dir()?;
         let cwd_string = cwd.to_string_lossy().into_owned();
 
@@ -1042,6 +1122,7 @@ impl InteractiveTui {
 
         self.history_index = 0;
 
+        self.clear_skill_attachments();
         self.add_new_session_message();
 
         Ok(())
@@ -1154,6 +1235,16 @@ impl PickerFilter for PromptPicker {
     }
 }
 
+impl PickerFilter for SkillPicker {
+    fn filter_mut(&mut self) -> &mut String {
+        &mut self.filter
+    }
+
+    fn selected_mut(&mut self) -> &mut usize {
+        &mut self.selected
+    }
+}
+
 /// Navigate picker selection using arrow keys, page keys, and home/end.
 fn match_picker_navigation(
     key: Key,
@@ -1211,6 +1302,22 @@ fn filtered_session_indices(
     rows.iter()
         .enumerate()
         .filter_map(|(index, row)| matches_picker_filter(&row.title, filter).then_some(index))
+        .collect()
+}
+
+/// Return indices of skills matching a name or description.
+fn filtered_skill_indices(
+    skills: &[Skill],
+    filter: &str,
+) -> Vec<usize> {
+    skills
+        .iter()
+        .enumerate()
+        .filter_map(|(index, skill)| {
+            (matches_picker_filter(&skill.name, filter)
+                || matches_picker_filter(&skill.description, filter))
+            .then_some(index)
+        })
         .collect()
 }
 

@@ -1,14 +1,18 @@
 //! Keyboard-driven picker overlays for the TUI.
 //!
 //! Provides centered, scrollable popups for selecting models, sessions, prompt
-//! templates, and transcript messages. Supports text filtering, keyboard
-//! navigation (↑↓, PgUp/PgDn, Home/End, Enter, Esc), and row selection markers.
+//! templates, skill attachments, and transcript messages. Supports text
+//! filtering, keyboard navigation (↑↓, PgUp/PgDn, Home/End, Enter, Esc), and
+//! row selection markers.
 
+use std::collections::HashSet;
+
+use hallucinate_agent::agent::skills::Skill;
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Clear, Padding, Paragraph},
 };
 
 use crate::{alt_screen::MessageRole, utils::truncate_one_line};
@@ -71,6 +75,22 @@ pub(crate) struct PromptPicker {
     pub selected: usize,
 }
 
+/// Working state for selecting skill attachments without modifying the draft.
+#[derive(Debug)]
+pub(crate) struct SkillPicker {
+    /// Text used to match skill names and descriptions.
+    pub filter: String,
+
+    /// Loaded skill indices matching the filter.
+    pub filtered_indices: Vec<usize>,
+
+    /// Highlighted index within the filtered rows.
+    pub selected: usize,
+
+    /// Working selection, including skills hidden by the filter.
+    pub checked_names: HashSet<String>,
+}
+
 /// State for selecting a transcript message to copy.
 #[derive(Debug, Clone)]
 pub(crate) struct TranscriptMessagePicker {
@@ -100,6 +120,19 @@ pub fn render_picker<F>(
     title: &str,
     filtered_indices: &[usize],
     selected: usize,
+    render_row: F,
+) where
+    F: FnMut(usize, usize, u16) -> Line<'static>,
+{
+    render_picker_with_footer(frame, title, None, filtered_indices, selected, render_row);
+}
+
+fn render_picker_with_footer<F>(
+    frame: &mut ratatui::Frame,
+    title: &str,
+    footer: Option<&str>,
+    filtered_indices: &[usize],
+    selected: usize,
     mut render_row: F,
 ) where
     F: FnMut(usize, usize, u16) -> Line<'static>,
@@ -110,7 +143,7 @@ pub fn render_picker<F>(
     let popup_height = area
         .height
         .saturating_sub(4)
-        .min((item_count.max(1) + 2).min(18) as u16);
+        .min((item_count.clamp(1, 16) + 4) as u16);
 
     if popup_width <= 4 || popup_height <= 2 {
         return;
@@ -123,7 +156,17 @@ pub fn render_picker<F>(
         popup_height,
     );
 
-    let visible_rows = usize::from(popup_height.saturating_sub(2));
+    let mut block = Block::default().borders(Borders::ALL).title(title);
+    if let Some(footer) = footer {
+        block = block.title_bottom(footer);
+    }
+
+    // Leave room for at least one item on short terminals.
+    if popup_height >= 5 {
+        block = block.padding(Padding::vertical(1));
+    }
+
+    let visible_rows = usize::from(block.inner(popup_area).height);
     let start = selected
         .saturating_sub(visible_rows / 2)
         .min(item_count.saturating_sub(visible_rows));
@@ -133,10 +176,7 @@ pub fn render_picker<F>(
         .collect::<Vec<_>>();
 
     frame.render_widget(Clear, popup_area);
-    frame.render_widget(
-        Paragraph::new(rows).block(Block::default().borders(Borders::ALL).title(title)),
-        popup_area,
-    );
+    frame.render_widget(Paragraph::new(rows).block(block), popup_area);
 }
 
 /// Prefix a picker row with its selected-state marker.
@@ -317,6 +357,61 @@ pub(crate) fn render_prompt_picker(
     );
 }
 
+/// Render the active skill attachment picker overlay.
+pub(crate) fn render_skill_picker(
+    frame: &mut ratatui::Frame,
+    picker: &SkillPicker,
+    skills: &[Skill],
+) {
+    let title = format!(" Skills · filter: {} ", picker.filter);
+    let footer = Some(" Space toggle · Enter apply · Esc cancel · ↑↓ PgUp/PgDn Home/End ");
+
+    if picker.filtered_indices.is_empty() {
+        render_picker_with_footer(frame, &title, footer, &[0], 0, |_, _, _| {
+            Line::raw("No matching skills.")
+        });
+        return;
+    }
+
+    render_picker_with_footer(
+        frame,
+        &title,
+        footer,
+        &picker.filtered_indices,
+        picker.selected,
+        |skill_index, row_index, popup_width| {
+            let skill = &skills[skill_index];
+            let checkbox = if picker.checked_names.contains(&skill.name) {
+                "[x] "
+            } else {
+                "[ ] "
+            };
+
+            let skill_name = skill.name.clone();
+            let skill_description = truncate_one_line(
+                &skill.description,
+                usize::from(popup_width.saturating_sub(8)),
+            );
+
+            picker_row(
+                row_index,
+                picker.selected,
+                vec![
+                    Span::styled(checkbox, Style::default().fg(Color::Cyan)),
+                    Span::styled(skill_name, Style::default().add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        " - ",
+                        Style::default()
+                            .fg(Color::DarkGray)
+                            .add_modifier(Modifier::DIM),
+                    ),
+                    Span::styled(skill_description, Style::default().fg(Color::DarkGray)),
+                ],
+            )
+        },
+    );
+}
+
 /// Render the active transcript-message picker overlay.
 pub(crate) fn render_transcript_message_picker(
     frame: &mut ratatui::Frame,
@@ -356,4 +451,78 @@ pub(crate) fn render_transcript_message_picker(
             )
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+
+    #[test]
+    fn keeps_the_selected_item_visible_when_padding_would_not_fit() {
+        let mut terminal = Terminal::new(TestBackend::new(20, 7)).unwrap();
+        let frame = terminal
+            .draw(|frame| {
+                render_picker(frame, "Picker", &[0, 1], 1, |item, _, _| {
+                    Line::raw(item.to_string())
+                });
+            })
+            .unwrap();
+
+        assert_eq!(frame.buffer[(3, 3)].symbol(), "1");
+    }
+
+    #[test]
+    fn renders_checked_rows_and_empty_filter_at_resized_widths() {
+        let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
+
+        let skill = Skill {
+            name: "review".into(),
+            description: "Review notes".into(),
+            file_path: "SKILL.md".into(),
+            base_dir: ".".into(),
+            disable_model_invocation: true,
+        };
+
+        let mut picker = SkillPicker {
+            filter: String::new(),
+            filtered_indices: vec![0],
+            selected: 0,
+            checked_names: HashSet::from([skill.name.clone()]),
+        };
+
+        let skills = [skill];
+
+        let frame = terminal
+            .draw(|frame| render_skill_picker(frame, &picker, &skills))
+            .unwrap();
+        let screen: String = frame
+            .buffer
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+
+        assert!(screen.contains("> [x] review - Review notes"));
+        assert!(screen.contains("Space toggle · Enter apply · Esc cancel"));
+
+        terminal.backend_mut().resize(28, 8);
+        picker.filtered_indices.clear();
+        picker.filter = "nope".into();
+
+        let frame = terminal
+            .draw(|frame| render_skill_picker(frame, &picker, &skills))
+            .unwrap();
+        let screen: String = frame
+            .buffer
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+
+        assert!(screen.contains("filter: nope"));
+        assert!(screen.contains("No matching skills."));
+        assert!(picker.checked_names.contains("review"));
+    }
 }

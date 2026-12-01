@@ -47,7 +47,6 @@ pub struct CommandInfo {
 pub fn is_builtin_command(name: &str) -> bool {
     BUILTIN_COMMANDS
         .iter()
-        .filter(|command| !command.name.starts_with("skill:"))
         .any(|command| command.name.eq_ignore_ascii_case(name))
 }
 
@@ -106,7 +105,7 @@ pub const BUILTIN_COMMANDS: &[CommandInfo] = &[
     CommandInfo {
         name: "skills",
         usage: "/skills",
-        description: "List loaded skills",
+        description: "Select skill attachments for the next message",
     },
     CommandInfo {
         name: "model",
@@ -127,11 +126,6 @@ pub const BUILTIN_COMMANDS: &[CommandInfo] = &[
         name: "copy-message",
         usage: "/copy-message",
         description: "Select a transcript message to copy",
-    },
-    CommandInfo {
-        name: "skill:<name>",
-        usage: "/skill:<name> [arguments]",
-        description: "Invoke a loaded skill",
     },
     CommandInfo {
         name: "compact",
