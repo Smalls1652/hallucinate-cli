@@ -8,6 +8,7 @@ artifacts/
 
 # Local files
 .local/
+plan/
 plans/
 
 # Misc. files
