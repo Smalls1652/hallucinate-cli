@@ -8,6 +8,20 @@
       "skillPath": "skills/create-agentsmd/SKILL.md",
       "computedHash": "f10ebeba6ba37b0c8028e73cfb5f4708bc39fd247f3430f3cc4092cab66b2f28"
     },
+    "create-implementation-plan": {
+      "source": "github/awesome-copilot",
+      "commit": "c6c7ee0fccacd621aa968a4aa2a486caafe6e794",
+      "sourceType": "github",
+      "skillPath": "skills/create-implementation-plan/SKILL.md",
+      "computedHash": "c84cea419c511dc4f1959c3c097d1aa9a0690269c1d1c05f3e1ece5d8b483710"
+    },
+    "create-specification": {
+      "source": "github/awesome-copilot",
+      "commit": "c6c7ee0fccacd621aa968a4aa2a486caafe6e794",
+      "sourceType": "github",
+      "skillPath": "skills/create-specification/SKILL.md",
+      "computedHash": "da0751df33311d022bc046885a1b3200bed582b19454bec8f135e1fb5facc807"
+    },
     "git-committer": {
       "source": "https://git.smalls.online/smalls/agent-skills.git",
       "sourceUrl": "https://git.smalls.online/smalls/agent-skills.git",
@@ -22,6 +36,20 @@
       "sourceType": "git",
       "skillPath": "skills/rust-code-style/SKILL.md",
       "computedHash": "63d5e180fa18c456729e1f706ea6b6698aac633947d715a02a0f8f104f878b36"
+    },
+    "update-implementation-plan": {
+      "source": "github/awesome-copilot",
+      "commit": "c6c7ee0fccacd621aa968a4aa2a486caafe6e794",
+      "sourceType": "github",
+      "skillPath": "skills/update-implementation-plan/SKILL.md",
+      "computedHash": "62e9942192b8f1fb112b4ad3a6fdadf803b6221a9a18599e9366b569e3f8eb20"
+    },
+    "update-specification": {
+      "source": "github/awesome-copilot",
+      "commit": "c6c7ee0fccacd621aa968a4aa2a486caafe6e794",
+      "sourceType": "github",
+      "skillPath": "skills/update-specification/SKILL.md",
+      "computedHash": "45b76a500d27f85e311cb288bc9a37a87ec895559534059034ab35543148f9fa"
     }
   }
 }
