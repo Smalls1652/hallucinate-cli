@@ -179,7 +179,7 @@ impl<'spans> StatusBarBuilder<'spans> {
             .and_then(|session| session.title.as_deref())
             .filter(|title| !title.trim().is_empty())
         {
-            truncate_one_line(title, 48).white()
+            truncate_one_line(title, 48).bold()
         } else {
             session_manager
                 .current_id()
@@ -187,9 +187,10 @@ impl<'spans> StatusBarBuilder<'spans> {
                 .unwrap_or("none")
                 .to_string()
                 .green()
+                .bold()
         };
 
-        self.spans.push("session:".dark_gray());
+        self.spans.push("session: ".dark_gray());
         self.spans.push(session_display);
 
         self

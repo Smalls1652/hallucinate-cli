@@ -197,14 +197,12 @@ impl Renderer<'_> {
             },
 
             NodeValue::CodeBlock(code) => {
-                let code_style = Style::default()
-                    .fg(Color::LightYellow)
-                    .add_modifier(ratatui::style::Modifier::DIM);
+                let code_style = Style::default().dim();
 
                 for code_line in code.literal.trim_end_matches('\n').split('\n') {
                     let mut line = vec![Span::styled(
                         format!("{}│ ", " ".repeat(indent)),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().dim(),
                     )];
 
                     line.push(Span::styled(code_line.to_string(), code_style));
@@ -215,7 +213,7 @@ impl Renderer<'_> {
                 if code.literal.is_empty() {
                     self.lines.push(vec![Span::styled(
                         format!("{}│ ", " ".repeat(indent)),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().dim(),
                     )]);
                 }
 
@@ -239,7 +237,7 @@ impl Renderer<'_> {
                 for line in nested.lines {
                     let mut prefixed = vec![Span::styled(
                         format!("{}│ ", " ".repeat(indent)),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().dim(),
                     )];
                     prefixed.extend(line);
 
@@ -252,7 +250,7 @@ impl Renderer<'_> {
             NodeValue::ThematicBreak(_) => {
                 self.lines.push(vec![Span::styled(
                     format!("{}────────────────", " ".repeat(indent)),
-                    Style::default().fg(Color::DarkGray),
+                    Style::default().dim(),
                 )]);
                 self.separator();
             },
@@ -266,7 +264,7 @@ impl Renderer<'_> {
                 for line in html.literal.trim_end_matches('\n').split('\n') {
                     self.lines.push(vec![Span::styled(
                         format!("{}{}", " ".repeat(indent), line),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().dim(),
                     )]);
                 }
 

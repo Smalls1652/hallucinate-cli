@@ -53,7 +53,7 @@ impl Editor {
             cursor_pos: 0,
             vertical_column: None,
             placeholder: None,
-            style: Style::default().fg(Color::White),
+            style: Style::default(),
             undo_stack: UndoStack::new(100),
             selection_anchor: None,
             visual_width: 0,

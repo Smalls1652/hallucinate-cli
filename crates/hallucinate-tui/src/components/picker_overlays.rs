@@ -9,10 +9,10 @@ use std::collections::HashSet;
 
 use hallucinate_agent::agent::skills::Skill;
 use ratatui::{
-    layout::Rect,
-    style::{Color, Modifier, Style},
+    layout::{Offset, Rect},
+    style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Padding, Paragraph},
+    widgets::{Block, Borders, Clear, Padding, Paragraph, Shadow},
 };
 
 use crate::{alt_screen::MessageRole, utils::truncate_one_line};
@@ -156,7 +156,11 @@ fn render_picker_with_footer<F>(
         popup_height,
     );
 
-    let mut block = Block::default().borders(Borders::ALL).title(title);
+    let mut block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .shadow(Shadow::medium_shade().offset(Offset::new(-1, 1)).dim());
+
     if let Some(footer) = footer {
         block = block.title_bottom(footer);
     }
