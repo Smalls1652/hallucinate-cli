@@ -1,7 +1,7 @@
 [workspace]
 members = ["crates/hallucinate", "crates/hallucinate-agent", "crates/hallucinate-agent-schemagen", "crates/hallucinate-session", "crates/hallucinate-tui"]
 default-members = ["crates/hallucinate"]
-resolver = "3"
+resolver = "2"
 
 [workspace.package]
 description = "LLM harness that's a lot like pi"
