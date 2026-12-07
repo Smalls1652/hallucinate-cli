@@ -21,23 +21,17 @@ readme = "README.md"
 repository = "https://git.smalls.online/smalls/hallucinate-cli"
 
 [workspace.dependencies]
-hallucinate = {
-    path = "crates/hallucinate/"
-}
 hallucinate-agent = {
     path = "crates/hallucinate-agent/",
-    version = "*",
-    registry = "smalls-personal"
+    version = "*"
 }
 hallucinate-tui = {
     path = "crates/hallucinate-tui/",
-    version = "*",
-    registry = "smalls-personal"
+    version = "*"
 }
 hallucinate-session = {
     path = "crates/hallucinate-session/",
-    version = "*",
-    registry = "smalls-personal"
+    version = "*"
 }
 
 anyhow = "1.0.105"
