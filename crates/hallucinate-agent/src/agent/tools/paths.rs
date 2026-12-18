@@ -26,6 +26,24 @@ pub(super) fn resolve_path(
     cwd.join(path)
 }
 
+/// Apply the permission mode of `target` to `temporary_path` before an atomic
+/// replacement, so the target's mode bits (including the executable bit) are
+/// preserved across temp-file rename writes.
+///
+/// If `target` does not exist, `temporary_path` keeps its default permissions.
+pub(super) fn copy_permissions_to_temp_file(
+    target: &Path,
+    temporary_path: &Path,
+) -> std::io::Result<()> {
+    let Ok(metadata) = std::fs::metadata(target) else {
+        return Ok(());
+    };
+
+    std::fs::set_permissions(temporary_path, metadata.permissions())?;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

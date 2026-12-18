@@ -7,7 +7,7 @@ use serde_json::json;
 use super::{
     error::{EditsField, InternalToolError},
     limits::run_blocking,
-    paths::resolve_path,
+    paths::{copy_permissions_to_temp_file, resolve_path},
     types::{AsyncToolExecutionResult, Tool},
 };
 
@@ -133,6 +133,7 @@ impl Tool for EditTool {
                     file.write_all(new_content.as_bytes())?;
                     file.flush()?;
                 }
+                copy_permissions_to_temp_file(&path, &temp_path)?;
                 std::fs::rename(&temp_path, &path)?;
 
                 Ok(super::types::ToolResult::success(
@@ -355,6 +356,39 @@ mod tests {
         let result = tool.execute(&args, None).await.unwrap();
         assert!(!result.is_error);
         assert_eq!(fs::read_to_string(&test_path).unwrap(), "hello universe");
+
+        fs::remove_file(test_path).ok();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_edit_preserves_executable_bit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tool = EditTool::new();
+        let test_path = std::env::temp_dir().join(format!(
+            "hallucinate_test_edit_executable_{}",
+            uuid::Uuid::new_v4()
+        ));
+
+        fs::write(&test_path, "#!/bin/sh\necho hello\n").unwrap();
+        fs::set_permissions(&test_path, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let args = json!({
+            "path": test_path.to_string_lossy(),
+            "edits": [{ "old_text": "echo hello", "new_text": "echo universe" }]
+        });
+
+        let result = tool.execute(&args, None).await.unwrap();
+        assert!(!result.is_error, "{}", result.content);
+        assert_eq!(
+            fs::read_to_string(&test_path).unwrap(),
+            "#!/bin/sh\necho universe\n"
+        );
+        assert_eq!(
+            fs::metadata(&test_path).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
 
         fs::remove_file(test_path).ok();
     }

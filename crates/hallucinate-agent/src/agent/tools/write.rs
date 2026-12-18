@@ -7,7 +7,7 @@ use serde_json::json;
 use super::{
     error::InternalToolError,
     limits::{run_blocking, truncate_utf8},
-    paths::resolve_path,
+    paths::{copy_permissions_to_temp_file, resolve_path},
     types::{AsyncToolExecutionResult, Tool, ToolExecutionResult, ToolOutputSink},
 };
 use crate::config::WriteToolConfig;
@@ -141,6 +141,7 @@ impl WriteTool {
                 file.write_all(content.as_bytes())?;
                 file.flush()?;
             }
+            copy_permissions_to_temp_file(&path, &temp_path)?;
             std::fs::rename(&temp_path, &path)?;
 
             Ok(super::types::ToolResult {
@@ -204,6 +205,35 @@ mod tests {
         assert_eq!(streamed_output.tool_name, "write");
         assert_eq!(streamed_output.output, "written content");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "written content");
+
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_write_preserves_executable_bit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = std::env::temp_dir().join(format!(
+            "hallucinate-write-executable-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, "#!/bin/sh\necho hello\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let args =
+            json!({ "path": path.to_string_lossy(), "content": "#!/bin/sh\necho universe\n" });
+        let result = WriteTool::default().execute(&args, None).await.unwrap();
+
+        assert!(!result.is_error, "{}", result.content);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "#!/bin/sh\necho universe\n"
+        );
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
 
         std::fs::remove_file(path).unwrap();
     }
