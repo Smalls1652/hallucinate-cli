@@ -46,14 +46,14 @@ impl Tool for ShellTool {
     }
 
     fn description(&self) -> &str {
-        "Execute a shell command or script and return bounded stdout and stderr. Shell syntax including pipes, redirects, quoting, &&, and || is supported. Timed-out commands are killed before a timeout result is returned."
+        "Execute a shell command or script and return bounded stdout and stderr. Shell syntax including pipes, redirects, quoting, &&, and || is supported. Timed-out commands are killed before a timeout result is returned. Commands already run in the working directory, so do not prefix them with `cd <working-directory> &&` — it is redundant. Only `cd` when you intentionally need to change directories within the command."
     }
 
     fn parameters(&self) -> serde_json::Value {
         json!({
             "type": "object",
             "properties": {
-                "command": { "type": "string", "description": "Shell command or script" },
+                "command": { "type": "string", "description": "Shell command or script. Runs in the working directory already — do not prefix with `cd <working-directory> &&`." },
                 "timeout": { "type": "integer", "description": "Maximum execution time in seconds (default: 60)" }
             },
             "required": ["command"]
