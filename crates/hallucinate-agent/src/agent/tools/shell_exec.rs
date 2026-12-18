@@ -140,6 +140,7 @@ pub async fn run_shell_command(
     let mut process = shell_command(&command, shell.as_deref());
     process
         .current_dir(working_directory)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -328,4 +329,35 @@ fn format_captured_stream(
     }
 
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn commands_that_read_stdin_do_not_block() {
+        // `cat` reads stdin to EOF then exits; with stdin connected to the
+        // inherited terminal this would hang instead of returning.
+        let result = run_shell_command(None, "cat", &PathBuf::from("/tmp"), 2, 1024, None)
+            .await
+            .unwrap();
+
+        assert!(result.success);
+        assert_eq!(result.content, "Command exited successfully");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stdin_is_available_as_an_empty_stream_not_the_terminal() {
+        // A command reading stdin should see immediate EOF, not the TUI's
+        // terminal input stream.
+        let result = run_shell_command(None, "head -c 100", &PathBuf::from("/tmp"), 2, 1024, None)
+            .await
+            .unwrap();
+
+        assert!(result.success);
+        assert_eq!(result.content, "Command exited successfully");
+    }
 }
