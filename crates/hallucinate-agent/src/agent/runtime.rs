@@ -10,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-use futures::{StreamExt, stream};
+use futures::{StreamExt, future::BoxFuture, stream};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -65,6 +65,10 @@ pub enum AgentError {
     #[error("MCP tool name conflicts with an existing tool: {0}")]
     McpToolNameConflict(String),
 
+    /// A tool authorization gate could not deliver a decision for a call.
+    #[error("tool authorization gate failed")]
+    ToolGateFailed,
+
     /// The persisted compaction checkpoint is empty.
     #[error("persisted compaction checkpoint is empty")]
     EmptyCompactionCheckpoint,
@@ -118,6 +122,53 @@ pub enum AgentError {
     /// A skill file has failed to be read.
     #[error("failed to read skill '{0}': {1}")]
     FailedToReadSkill(String, #[source] std::io::Error),
+}
+
+/// Outcome of the pre-execution authorization check for one tool call.
+#[derive(Debug)]
+pub(crate) enum ToolGateDecision {
+    /// The call is authorized under this gate-allocated call ID.
+    Allowed {
+        /// The gate's identifier for the authorized call.
+        tool_call_id: String,
+    },
+
+    /// The authority denied the call; it must not execute.
+    Denied,
+
+    /// No decision could be obtained. The turn must fail rather than run the
+    /// call or fabricate a tool result.
+    Failed,
+}
+
+/// Crate-private, protocol-neutral pre-execution authorization gate.
+///
+/// The ACP endpoint installs one gate per prompt turn through
+/// [`Agent::set_tool_gate`]; every other mode leaves the gate unset and
+/// keeps the existing execute-on-sight behavior. The gate is consulted at
+/// the tool job invocation site after the registry lookup and after the
+/// internal tool-call label is removed, and only for registered tools.
+pub(crate) trait ToolGate: Send + Sync {
+    /// Authorize one registered tool call before it executes.
+    ///
+    /// The decision must never be cached across calls: each call asks the
+    /// authority again.
+    fn authorize<'a>(
+        &'a self,
+        tool_name: &'a str,
+        arguments: &'a serde_json::Value,
+    ) -> BoxFuture<'a, ToolGateDecision>;
+
+    /// Report the terminal execution status of an authorized call.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the gate's transport cannot deliver the status.
+    fn complete<'a>(
+        &'a self,
+        tool_call_id: &'a str,
+        is_error: bool,
+    ) -> BoxFuture<'a, Result<(), AgentError>>;
 }
 
 /// Immutable request data shared by every turn until agent configuration
@@ -194,6 +245,9 @@ pub struct Agent {
 
     /// Shared cancellation notification for the active turn.
     cancellation: AgentCancellation,
+
+    /// Pre-execution authorization gate for tool calls, when one is installed.
+    tool_gate: Option<Arc<dyn ToolGate>>,
 }
 
 impl Agent {
@@ -221,6 +275,7 @@ impl Agent {
             turn_context: None,
             cwd: None,
             cancellation: AgentCancellation::new(),
+            tool_gate: None,
         }
     }
 
@@ -414,6 +469,18 @@ impl Agent {
     /// owned by a background task.
     pub fn cancellation(&self) -> AgentCancellation {
         self.cancellation.clone()
+    }
+
+    /// Install or clear the pre-execution tool authorization gate.
+    ///
+    /// The ACP endpoint installs a gate for the duration of one prompt turn
+    /// and clears it before returning the agent to its session pool. Every
+    /// other mode leaves the gate unset.
+    pub(crate) fn set_tool_gate(
+        &mut self,
+        gate: Option<Arc<dyn ToolGate>>,
+    ) {
+        self.tool_gate = gate;
     }
 
     /// Subscribe to agent events.
@@ -931,6 +998,10 @@ impl Agent {
         // stable even though calls are allowed to complete out of order.
         let mut tool_jobs = Vec::with_capacity(tool_calls.len());
 
+        // The gate is shared by every tool job of this turn. It is only
+        // consulted for registered tools, after the internal label removal.
+        let tool_gate = self.tool_gate.clone();
+
         let (tool_output_sender, mut tool_output_receiver) =
             mpsc::unbounded_channel::<ToolOutput>();
 
@@ -948,6 +1019,10 @@ impl Agent {
                 call.tool_name.clone(),
             );
 
+            // Each job gets its own handle to the shared gate.
+            let tool_gate = tool_gate.clone();
+            let cancellation = self.cancellation();
+
             tool_jobs.push(async move {
                 let started_at = Instant::now();
                 let mut arguments = call.arguments.clone();
@@ -956,6 +1031,45 @@ impl Agent {
                         object.remove(crate::ai::types::TOOL_CALL_LABEL);
                     }
                 }
+
+                // Permission gate: consulted after the registry lookup and
+                // label removal, and only for known tools. Unknown tools keep
+                // the existing error path and never request permission.
+                let mut gate_call_id = None;
+
+                if tool.is_some()
+                    && let Some(gate) = tool_gate.as_ref()
+                {
+                    match gate.authorize(&call.tool_name, &arguments).await {
+                        ToolGateDecision::Allowed { tool_call_id } => {
+                            gate_call_id = Some(tool_call_id);
+                        },
+
+                        ToolGateDecision::Denied => {
+                            let mut denied = crate::agent::tools::ToolResult::error(
+                                &call.tool_call_id,
+                                &call.tool_name,
+                                "Tool permission denied",
+                            );
+
+                            denied.tool_call_id.clone_from(&call.tool_call_id);
+                            denied.tool_name.clone_from(&call.tool_name);
+
+                            return Ok((call_index, call, denied));
+                        },
+
+                        // No decision: fail the turn instead of executing or
+                        // fabricating a tool result.
+                        ToolGateDecision::Failed => {
+                            return Err(AgentError::ToolGateFailed);
+                        },
+                    }
+                }
+
+                if gate_call_id.is_some() && cancellation.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+
                 let result = match tool {
                     Some(tool) => tool
                         .execute_with_output(&arguments, cwd.as_deref(), Some(output))
@@ -978,6 +1092,13 @@ impl Agent {
                 result.tool_call_id.clone_from(&call.tool_call_id);
                 result.tool_name.clone_from(&call.tool_name);
 
+                if let (Some(gate), Some(gate_call_id)) =
+                    (tool_gate.as_ref(), gate_call_id.as_deref())
+                    && let Err(error) = gate.complete(gate_call_id, result.is_error).await
+                {
+                    return Err(error);
+                }
+
                 tracing::info!(
                     tool_call_index = call_index,
                     tool_name = %call.tool_name,
@@ -986,7 +1107,7 @@ impl Agent {
                     "tool call completed"
                 );
 
-                (call_index, call, result)
+                Ok((call_index, call, result))
             });
         }
 
@@ -1001,7 +1122,10 @@ impl Agent {
                     let Some(job) = job else {
                         break;
                     };
-                    completed_jobs.push(job);
+
+                    // A gate failure aborts collection: queued tools do not
+                    // start and in-flight work is dropped with the stream.
+                    completed_jobs.push(job?);
                 },
 
                 output = tool_output_receiver.recv(), if !tool_output_receiver.is_closed() => {

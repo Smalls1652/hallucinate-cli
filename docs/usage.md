@@ -9,11 +9,12 @@ Practical guide to using the `hallucinate` CLI across all run modes.
 ```bash
 hallucinate              # Interactive TUI (default)
 hallucinate prompt <msg> # One-shot prompt
+hallucinate acp          # Agent Client Protocol v1 over stdin/stdout
 hallucinate rpc          # RPC mode — JSON-RPC over stdin/stdout
 hallucinate auth         # Auth management subcommand
 ```
 
-Options are specified on the relevant command. See `hallucinate prompt --help` or `hallucinate rpc --help` for subcommand options.
+Options are specified on the relevant command. See `hallucinate prompt --help`, `hallucinate acp --help`, or `hallucinate rpc --help` for subcommand options.
 
 ---
 
@@ -181,6 +182,32 @@ hallucinate prompt --stream --no-skills "Inspect this project"
 ```
 
 ---
+
+## Agent Client Protocol Mode
+
+An editor or another ACP client can launch Hallucinate as a subprocess. A generic launch configuration is:
+
+```json
+{"command":"hallucinate","args":["acp"]}
+```
+
+Hallucinate reads your normal user settings and the `.hallucinate/settings.toml` in the directory where the process was launched. It uses the usual provider credential resolution (for example, `HALLUCINATE_API_KEY` in the subprocess environment or a key stored via `hallucinate auth`). ACP itself has no authentication and opens no network listener. You can override the launch model or provider URL, for example with `hallucinate acp --model openai/gpt-4o` or `--base-url`.
+
+The client sends `initialize` (protocol version `1`), then `session/new` with an absolute, existing `cwd`, then `session/prompt` with the returned session ID. Prompts support text and resource links; link URIs are treated as text, not fetched automatically. Assistant text arrives via `session/update` before the prompt response. The configured provider receives prompt content and, when tools are used, their results. `--debug` has no effect in ACP mode.
+
+### Opting in to tools
+
+```bash
+hallucinate acp --tools
+```
+
+Tools are off by default. Both `--tools` and `tools.enable = true` in local settings are required to expose configured built-in, script, and MCP tools, subject to the usual tool allow and deny lists. With tools enabled, `session/new` must name the same directory as the process launch directory after canonicalization. Only that launch directory supplies project `AGENTS.md` instructions and the tool working directory. With tools disabled, the requested directory is validated but does not supply settings, instructions, or tools.
+
+Use a trusted client that shows each tool's effective arguments and gets explicit operator approval. For example, when reviewing a local workspace, approve a `read` of the specific file you want reviewed. Every call starts as `pending`; the client receives `session/request_permission`, and only **Allow once** permits execution. Approval never carries over to another call. Rejection, an unrecognized reply, or no reply within 30 seconds denies the call. Tools run with normal process permissions: the launch-directory check is not a sandbox. Locally configured MCP servers may connect during session setup, before any tool call is approved.
+
+The client can send `session/cancel` during a prompt. Cancellation discards the interrupted turn from conversation history, but cannot undo an action a tool has already taken. Sessions are in-memory only, with up to 64 per connection, and disappear on disconnect. Automatic compaction is disabled; the provider's context limit still applies to long conversations.
+
+This is a subset of ACP v1. It does not support ACP v2, ACP registry/installation packaging, images, audio, embedded resources, persisted sessions or resume/load/list/close operations, or in-session model switching. Client-supplied MCP servers are rejected, including stdio MCP descriptors required for full ACP v1 conformance. Client-supplied additional directories, session configuration, and system prompts are also unsupported. Clients that use Hallucinate's custom JSON-RPC API must continue using `hallucinate rpc`.
 
 ## RPC Mode
 

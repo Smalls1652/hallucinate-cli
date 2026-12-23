@@ -11,6 +11,7 @@ An LLM terminal agent harness. A lot like [pi](https://github.com/earendil-works
 
 - **Interactive TUI** - Full terminal UI with syntax-highlighted markdown, multi-line editor with word-level cursor navigation, undo support, and keyboard-driven session/model pickers
 - **Print mode** - Send a prompt and get the response printed to stdout, then exit
+- **[ACP mode](docs/usage.md#agent-client-protocol-mode)** - Connect an ACP v1 editor or other client over stdin/stdout
 - **RPC mode** - JSON-RPC over stdin/stdout for programmatic integration
 - **Provider support** - Supports any OpenAI-compatible provider with either Completions or Responses API endpoints
 - **Tool use** - Built-in tools for `bash`, `grep`, `find`, `ls`, `read`, `write`, and `edit`
@@ -104,7 +105,13 @@ hallucinate
 hallucinate print "Explain why metalcore music is sometimes referred to as unga-bunga music"
 ```
 
-### 5. RPC mode - JSON-RPC over stdin/stdout
+### 5. Agent Client Protocol mode
+
+```bash
+hallucinate acp
+```
+
+### 6. RPC mode - JSON-RPC over stdin/stdout
 
 ```bash
 hallucinate rpc

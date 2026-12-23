@@ -1,5 +1,6 @@
 //! CLI argument parsing.
 
+mod acp;
 mod auth;
 mod completions;
 mod interactive;
@@ -12,6 +13,7 @@ use clap::{ArgAction, Parser, Subcommand};
 use hallucinate_agent::ai::types::ReasoningEffort;
 
 pub use self::{
+    acp::AcpArgs,
     auth::AuthCommand,
     completions::{CompletionsArgs, completions_command},
     interactive::interactive_command,
@@ -137,6 +139,8 @@ impl Cli {
 
                 CliCommands::Prompt(args) => prompt_command(args).await,
 
+                CliCommands::Acp(args) => acp::acp_command(args).await,
+
                 CliCommands::Rpc(args) => rpc_command(args).await,
 
                 CliCommands::Completions(args) => completions_command(args),
@@ -159,6 +163,9 @@ pub enum CliCommands {
     /// Send prompt and print the response, then exit.
     Prompt(PromptArgs),
 
+    /// Run as an Agent Client Protocol v1 agent over stdin/stdout.
+    Acp(AcpArgs),
+
     /// Run in RPC mode (JSON-RPC over stdin/stdout).
     Rpc(RpcArgs),
 
@@ -175,6 +182,33 @@ pub trait SubcommandHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acp_parses_launch_overrides() {
+        let cli = Cli::try_parse_from([
+            "hallucinate",
+            "--debug",
+            "acp",
+            "-m",
+            "openai/gpt-4o",
+            "--base-url",
+            "http://localhost:8080/v1",
+            "--tools",
+        ])
+        .unwrap();
+
+        let Some(CliCommands::Acp(args)) = cli.command else {
+            panic!("expected the ACP subcommand");
+        };
+
+        assert_eq!(args.model.as_deref(), Some("openai/gpt-4o"));
+        assert_eq!(args.base_url.as_deref(), Some("http://localhost:8080/v1"));
+        assert!(args.tools);
+        assert!(cli.debug);
+
+        let cli = Cli::try_parse_from(["hallucinate", "acp"]).unwrap();
+        assert!(matches!(cli.command, Some(CliCommands::Acp(args)) if !args.tools));
+    }
 
     #[test]
     fn test_cli_parse() {

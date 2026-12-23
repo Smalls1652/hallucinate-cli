@@ -19,7 +19,7 @@ hallucinate-agent = { path = "crates/hallucinate-agent/", version = "*" }
 hallucinate-session = { path = "crates/hallucinate-session/", version = "*" }
 hallucinate-tui = { path = "crates/hallucinate-tui/", version = "*" }
 
-agent-client-protocol = "5.10.0"
+agent-client-protocol = { version = "5.10.0", features = ["stdio"] }
 anyhow = "1.0.105"
 apple-native-keyring-store = "1.0.3"
 base64 = "0.23.1"

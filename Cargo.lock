@@ -28,6 +28,7 @@ dependencies = [
  "agent-client-protocol-derive",
  "agent-client-protocol-schema",
  "anyhow",
+ "blocking",
  "futures",
  "futures-concurrency",
  "rustc-hash",

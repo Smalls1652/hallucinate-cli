@@ -32,6 +32,10 @@ pub enum FauxResponse {
     /// A text response.
     Text(String, StopReason),
 
+    /// Text delivered exclusively in the terminal stream event.
+    #[cfg(test)]
+    FinalText(String, StopReason),
+
     /// A tool call response.
     ToolCall(String, String, serde_json::Value, StopReason),
 
@@ -232,6 +236,24 @@ impl Provider for FauxProvider {
                             &model_id,
                             stop_reason,
                         ));
+                },
+
+                #[cfg(test)]
+                Some(FauxResponse::FinalText(text, stop_reason)) => {
+                    let message = AssistantMessage::new(
+                        vec![AssistantContent::Text(TextContent::new(text))],
+                        model_api,
+                        "faux",
+                        &model_id,
+                        stop_reason.clone(),
+                    );
+                    let _ = stream
+                        .push(AssistantMessageEvent::Done {
+                            reason: stop_reason,
+                            message: message.clone(),
+                        })
+                        .await;
+                    stream.final_message.lock().unwrap().replace(message);
                 },
 
                 Some(FauxResponse::ToolCall(id, name, args, stop_reason)) => {
